@@ -75,11 +75,12 @@ def render_stl(stl, output, pitch, focus, parallel_scale):
                                     ((.1, 1., -2), .35)]:
             plotter.add_light(pv.Light(position=np.array(position) * WORLD_SIZE,
                                        focal_point=focus, intensity=intensity))
+        plotter.enable_anti_aliasing("ssaa")
         for name, offset in CAMERAS.items():
             plotter.camera_position = [focus + np.array(offset) * WORLD_SIZE, focus, (0, 1, 0)]
             plotter.camera.parallel_projection = True
             plotter.camera.parallel_scale = parallel_scale
-            plotter.enable_anti_aliasing("ssaa")
+            plotter.render()
             plotter.screenshot(output / f"{name}.png")
     finally:
         plotter.close()
