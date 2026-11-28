@@ -567,7 +567,7 @@ with st.sidebar:
     world_size = st.slider(
         "World size",
         min_value=1,
-        max_value=10,
+        max_value=50,
         value=1,
         step=1,
         help="Controls the overall size of the 3D space the sculpture is built in. Larger values allow bigger structures.",
