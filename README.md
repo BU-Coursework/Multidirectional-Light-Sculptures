@@ -199,6 +199,8 @@ Print cleanup runs by default after STL candidate selection. It trims thin featu
 
 Enable **Clean up branches and small gaps** in the app or pass `--branch-trim-cleanup` to try a second cleanup pass. It ranks small terminal branches by their shadow contribution and tests fills in narrow gaps. It checks the resulting STL against the preceding candidate in every view, with a maximum loss of one percentage point in sampled shadow overlap and additional checks for fine detail, enclosed openings, and major weak connections. The app and `candidate_quality.json` report the accepted edits, and the preceding STL is available for comparison.
 
+The **Organic solid (experimental)** selector and `--organic {light,moderate,aggressive}` CLI option generate a separate rounded solid when it passes mesh, thickness, and shadow checks. See the [organic sculpture experiment](docs/organic-sculpture.md) for settings, reproducible comparisons, and fabrication limits.
+
 Run the generated holdouts from the repository root.
 
 ```bash

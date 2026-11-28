@@ -417,6 +417,23 @@ def show_results(result, optimize_material):
                 type="primary",
             )
 
+    for name, variant in result.get("organic", {}).items():
+        metrics_path = Path(variant["metrics_path"])
+        with st.expander(f"Experimental organic solid · {name.capitalize()}", expanded=True):
+            if variant["stl_path"]:
+                path = Path(variant["stl_path"])
+                shadows = sorted(metrics_path.parent.glob("organic_view*_actual.png"), key=get_view_number)
+                preview_shadows = [] if quality and quality["selected_adjusted_setup"] else shadows
+                show_stl_preview(str(path), preview_shadows, result["world_size"], result["voxel_pitch"])
+                show_shadow_stats(variant["views"])
+                st.download_button("Download organic STL", path.read_bytes(), file_name=path.name,
+                                   mime="model/stl", key=f"organic_stl_{name}")
+            else:
+                st.info("The shadow and geometry checks kept the original solid.")
+            st.download_button("Download organic metrics", metrics_path.read_bytes(),
+                               file_name=metrics_path.name, mime="application/json",
+                               key=f"organic_metrics_{name}")
+
     if quality:
         with st.expander("Compare sculpture candidates"):
             selected = quality["selected"]
@@ -588,6 +605,9 @@ with st.sidebar:
         value=False,
         help="Removes unnecessary interior voxels to create a hollow structure. Reduces material usage but increases processing time.",
     )
+    organic_style = st.selectbox("Organic solid (experimental)", ("off", "light", "moderate", "aggressive"),
+                                 format_func=str.capitalize,
+                                 help="Try a separate solid with rounded surfaces and per-view shadow checks.")
     with st.expander("Candidate search"):
         print_cleanup = st.checkbox("Trim thin features for printing", value=True,
                                    help="Remove thin material when the sculpture stays connected and its STL shadows keep all correct detail.")
@@ -681,6 +701,10 @@ if run_clicked:
             input_paths.append(path)
 
         try:
+            organic_variants = None
+            if organic_style != "off":
+                from organic import ORGANIC_PRESETS
+                organic_variants = {organic_style: ORGANIC_PRESETS[organic_style]}
             with st.spinner("Generating sculpture..."):
                 capture = StreamlitLogCapture(ui_log)
 
@@ -697,6 +721,7 @@ if run_clicked:
                         bridge_diameter_voxels=bridge_diameter_voxels,
                         print_cleanup=print_cleanup,
                         branch_trim_cleanup=branch_trim_cleanup,
+                        organic_variants=organic_variants,
                         log=ui_log,
                     )
 

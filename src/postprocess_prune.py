@@ -40,6 +40,7 @@ def fast_projection_prune(
     redundancy_threshold=3.0,
     cleanup_each_pass=True,
     verbose=True,
+    removal_priority=None,
 ):
     """Prune boundary voxels while preserving original rays and face connectivity."""
     sources = optimized_sources if original_sources is None else original_sources
@@ -65,6 +66,9 @@ def fast_projection_prune(
         score = (4 - np.minimum(neighbors, 4).astype(float)) * 1.25
         score += 1.5 * (neighbors < min_face_neighbors)
         removable = neighbors < 5
+        if removal_priority is not None:
+            removable = neighbors < 6
+            score += removal_priority[hull]
         for ids, target in zip(projections, targets):
             valid = ids >= 0
             counts = np.bincount(ids[valid], minlength=target.size)

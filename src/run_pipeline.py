@@ -1,5 +1,5 @@
 import argparse
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from itertools import combinations
 import numpy as np
 import time
@@ -158,6 +158,16 @@ def parse_args():
                                  help="Keep the selected hull without print cleanup")
     cleanup_options.add_argument("--branch-trim-cleanup", action="store_true",
                                  help="Try additional branch trimming and local filling within STL shadow limits")
+    from organic import ORGANIC_PRESETS, STRATEGIES
+    parser.add_argument("--organic", choices=ORGANIC_PRESETS, help="Generate a separate experimental solid")
+    parser.add_argument("--organic-strategy", choices=STRATEGIES)
+    parser.add_argument("--organic-strength", type=float, help="Transformation strength in [0, 1]")
+    parser.add_argument("--organic-smoothness", type=float, help="Gaussian radius in voxel units")
+    parser.add_argument("--organic-material-reduction", type=float, help="Pruning strength in [0, 1]")
+    parser.add_argument("--organic-iou", type=float, help="Requested minimum per-view IoU")
+    parser.add_argument("--organic-baseline-slack", type=float, help="Allowed loss from an already lower baseline IoU")
+    parser.add_argument("--organic-minimum-thickness", type=float, help="Core diameter check in mm")
+    parser.add_argument("--organic-iterations", type=int, help="Maximum pruning and projection correction passes")
 
     args = parser.parse_args()
 
@@ -167,6 +177,20 @@ def parse_args():
         parser.error("Setup search requires STL candidate ranking.")
     if args.center_ranking and args.branch_trim_cleanup:
         parser.error("Branch trim cleanup requires STL candidate ranking.")
+    overrides = {name: getattr(args, f"organic_{name}") for name in (
+        "strategy", "strength", "smoothness", "material_reduction", "baseline_slack",
+        "minimum_thickness", "iterations",
+    ) if getattr(args, f"organic_{name}") is not None}
+    if args.organic_iou is not None:
+        overrides["silhouette_iou"] = args.organic_iou
+    if overrides and args.organic is None:
+        parser.error("Organic overrides require --organic.")
+    args.organic_variants = None
+    if args.organic is not None:
+        try:
+            args.organic_variants = {args.organic: replace(ORGANIC_PRESETS[args.organic], **overrides)}
+        except ValueError as exc:
+            parser.error(str(exc))
 
     return args
 
@@ -233,8 +257,10 @@ def run_pipeline(
     bridge_diameter_voxels=3,
     print_cleanup=True,
     branch_trim_cleanup=False,
+    organic_variants=None,
 ):
     t0 = time.time()
+    baseline_tick = time.perf_counter()
 
     if output_dir is None:
         output_dir = make_run_output_dir()
@@ -455,6 +481,7 @@ def run_pipeline(
         triangles=mesh_triangles_in_world(mesh, world_size, pitch), edited_sources=edited_comparison,
         area_dir=str(output_dir / "sim_area") if rank_stl else None,
     )
+    baseline_seconds = time.perf_counter() - baseline_tick
 
     carved_stl_path = None
     carved_summaries = None
@@ -521,6 +548,23 @@ def run_pipeline(
         log(f"[PIPELINE] saved carved mesh: {carved_stl_path}")
 
     (output_dir / "candidate_quality.json").write_text(json.dumps(quality, indent=2), encoding="utf-8")
+
+    organic = {}
+    if organic_variants:
+        from organic import optimize_organic
+        data = Path(hull_stl_path).read_bytes()
+        for name, settings in organic_variants.items():
+            if not name or not name.isascii() or not name.replace("-", "").isalnum():
+                raise ValueError("Organic variant names must use letters, numbers, or hyphens.")
+            log(f"[ORGANIC] trying {name} ({settings.strategy})")
+            variant = optimize_organic(hull, voxel_centers, target_sources, data, world_size, pitch,
+                                       settings, output_dir / "organic" / name,
+                                       baseline_seconds=baseline_seconds)
+            organic[name] = variant
+            if variant["stl_path"]:
+                log(f"[ORGANIC] selected STL: {variant['stl_path']}")
+            else:
+                log("[ORGANIC] kept the original solid after geometry and shadow checks")
     log(f"[PIPELINE] completed in {time.time() - t0:.2f} seconds")
 
     return {
@@ -533,6 +577,7 @@ def run_pipeline(
         "carved_summaries": carved_summaries,
         "fit_diagnostics": fit,
         "candidate_quality": quality,
+        **({"organic": organic} if organic else {}),
     }
 
 
@@ -552,9 +597,13 @@ def main():
         search_light_angles=args.search_light_angles, bridge_diameter_voxels=args.bridge_diameter_voxels,
         print_cleanup=not args.no_print_cleanup,
         branch_trim_cleanup=args.branch_trim_cleanup,
+        organic_variants=args.organic_variants,
     )
     print_view_metrics("STL shadows against original silhouettes",
                        result["carved_summaries"] or result["hull_summaries"])
+    for name, variant in result.get("organic", {}).items():
+        if variant["stl_path"]:
+            print_view_metrics(f"Organic STL ({name}) against original silhouettes", variant["views"])
 
 
 if __name__ == "__main__":
